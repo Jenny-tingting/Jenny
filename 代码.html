@@ -1,0 +1,1088 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>中国画线上虚拟展厅</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!--Font Awesome -->
+    <link href="https://cdn.jsdelivr.net/npm/font-awesome@4.7.0/css/font-awesome.min.css" rel="stylesheet">
+    <!--Three.js -->
+    <script src="https://cdn.jsdelivr.net/npm/three@0.132.2/build/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net.net/npm/three@0.132.2/examples/js/controls/OrbitControls.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.132.2/examples/js/loaders/GLTFLoader.js"></script>
+    
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        primary: '#8B4513',
+                        secondary: '#D2B48C',
+                        accent: '#CD5C5C',
+                        light: '#F5F5DC',
+                        dark: '#3E2723'
+                    },
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', 'sans-serif'],
+                        serif: ['"Noto Serif SC"', 'serif']
+                    }
+                }
+            }
+        }
+    </script>
+    <style type="text/tailwindcss">
+        @layer utilities {
+            .text-shadow {
+                text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.5);
+            }
+            .transition-transform {
+                transition-property: transform;
+                transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+                transition-duration: 300ms;
+            }
+            .hover-scale:hover {
+                transform: scale(1.05);
+            }
+        }
+        
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Noto+Serif+SC:wght@400;500;600;700&display=swap');
+        
+        body {
+            font-family: 'Inter', 'Noto Serif SC', sans-serif;
+            overflow-x: hidden;
+        }
+        
+        #canvas-container {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: -1;
+        }
+        
+        .painting-card {
+            transition: all 0.3s ease;
+            cursor: pointer;
+        }
+        
+        .painting-card:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04);
+        }
+        
+        .exhibition-info {
+            background-color: rgba(255, 255, 255, 0.9);
+            backdrop-filter: blur(10px);
+        }
+        
+        .control-btn {
+            transition: all 0.2s ease;
+        }
+        
+        .control-btn:hover {
+            transform: scale(1.1);
+            background-color: theme('colors.primary');
+            color: white;
+        }
+        
+        .nav-link {
+            position: relative;
+        }
+        
+        .nav-link::after {
+            content: '';
+            position: absolute;
+            bottom: -5px;
+            left: 0;
+            width: 0;
+            height: 2px;
+            background-color: theme('colors.accent');
+            transition: width 0.3s ease;
+        }
+        
+        .nav-link:hover::after,
+        .nav-link.active::after {
+            width: 100%;
+        }
+        
+        .painting-detail {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.9);
+            z-index: 1000;
+            overflow-y: auto;
+        }
+        
+        .painting-detail.active {
+            display: flex;
+        }
+        
+        .loading-screen {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: theme('colors.light');
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 9999;
+            transition: opacity 0.5s ease;
+        }
+        
+        .loading-screen.fade-out {
+            opacity: 0;
+            pointer-events: none;
+        }
+        
+        .loading-spinner {
+            width: 50px;
+            height: 50px;
+            border: 5px solid theme('colors.secondary');
+            border-top: 5px solid theme('colors.primary');
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+        
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body class="bg-light">
+    <!-- 加载屏幕 -->
+    <div class="loading-screen">
+        <div class="text-center">
+            <div class="loading-spinner mx-auto mb-4"></div>
+            <p class="text-primary font-serif text-xl">加载中，请稍候...</p>
+        </div>
+    </div>
+
+    <!-- 导航栏 -->
+    <nav class="bg-white shadow-md fixed w-full z-50">
+        <div class="container mx-auto px-4 py-3 flex justify-between items-center">
+            <div class="flex items-center">
+                <i class="fa fa-paint-brush text-primary text-2xl mr-2"></i>
+                <h1 class="text-xl font-serif font-bold text-dark">中国画线上展厅</h1>
+            </div>
+            <div class="hidden md:flex space-x-8">
+                <a href="#home" class="nav-link text-dark hover:text-primary active">首页</a>
+                <a href="#paintings" class="nav-link text-dark hover:text-primary">作品展示</a>
+                <a href="#about" class="nav-link text-dark hover:text-primary">关于展厅</a>
+                <a href="#contact" class="nav-link text-dark hover:text-primary">联系我们</a>
+            </div>
+            <div class="md:hidden">
+                <button id="mobile-menu-button" class="text-dark focus:outline-none">
+                    <i class="fa fa-bars text-xl"></i>
+                </button>
+            </div>
+        </div>
+        <!-- 移动端菜单 -->
+        <div id="mobile-menu" class="hidden md:hidden bg-white shadow-md">
+            <div class="container mx-auto px-4 py-2 flex flex-col space-y-3">
+                <a href="#home" class="text-dark hover:text-primary py-2">首页</a>
+                <a href="#paintings" class="text-dark hover:text-primary py-2">作品展示</a>
+                <a href="#about" class="text-dark hover:text-primary py-2">关于展厅</a>
+                <a href="#contact" class="text-dark hover:text-primary py-2">联系我们</a>
+            </div>
+        </div>
+    </nav>
+
+    <!-- 首页/欢迎区域 -->
+    <section id="home" class="pt-24 pb-16 md:pt-32 md:pb-24">
+        <div class="container mx-auto px-4">
+            <div class="flex flex-col md:flex-row items-center">
+                <div class="md:w-1/2 mb-8 md:mb-0">
+                    <h2 class="text-4xl md:text-5xl font-serif font-bold text-dark mb-4">探索中国画的<span class="text-primary">艺术之美</span></h2>
+                    <p class="text-lg text-gray-700 mb-6">欢迎来到我的线上虚拟展厅，这里展示了我今年创作的中国画作品。通过现代科技，您可以身临其境地欣赏传统艺术的魅力。</p>
+                    <div class="flex space-x-4">
+                        <a href="#paintings" class="bg-primary hover:bg-opacity-90 text-white px-6 py-3 rounded-md transition-all">
+                            开始参观
+                        </a>
+                        <a href="#about" class="border border-primary text-primary hover:bg-primary hover:text-white px-6 py-3 rounded-md transition-all">
+                            了解更多
+                        </a>
+                    </div>
+                </div>
+                <div class="md:w-1/2">
+                    <img src="https://p3-flow-imagex-sign.byteimg.com/tos-cn-i-a9rns2rl98/rc/pc/super_tool/4bbd810715df43759155ee4f856e92d5~tplv-a9rns2rl98-image.image?rcl=202511051550365F9CF18F467CE0AB1A47&rk3s=8e244e95&rrcfp=f06b921b&x-expires=1764921086&x-signature=vLC2C9YXQoHDouSeiJ%2Bu72zf9rY%3D" 
+                         alt="虚拟展厅内部" 
+                         class="rounded-lg shadow-xl w-full h-auto">
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- 3D展厅预览 -->
+    <section class="bg-gray-100 py-16">
+        <div class="container mx-auto px-4">
+            <h2 class="text-3xl font-serif font-bold text-center text-dark mb-2">虚拟展厅体验</h2>
+            <p class="text-center text-gray-600 mb-10">使用鼠标拖动可以旋转视角，滚轮可以缩放</p>
+            
+            <div class="relative w-full h-[500px] bg-white rounded-lg shadow-lg overflow-hidden">
+                <!-- 3D画布容器 -->
+                <div id="canvas-container"></div>
+                
+                <!-- 展厅控制按钮 -->
+                <div class="absolute bottom-4 left-1/2 transform -translate-x-1/2 flex space-x-4">
+                    <button id="prev-painting" class="control-btn bg-white text-primary p-3 rounded-full shadow-md">
+                        <i class="fa fa-arrow-left"></i>
+                    </button>
+                    <button id="next-painting" class="control-btn bg-white text-primary p-3 rounded-full shadow-md">
+                        <i class="fa fa-arrow-right"></i>
+                    </button>
+                    <button id="zoom-in" class="control-btn bg-white text-primary p-3 rounded-full shadow-md">
+                        <i class="fa fa-search-plus"></i>
+                    </button>
+                    <button id="zoom-out" class="control-btn bg-white text-primary p-3 rounded-full shadow-md">
+                        <i class="fa fa-search-minus"></i>
+                    </button>
+                    <button id="reset-view" class="control-btn bg-white text-primary p-3 rounded-full shadow-md">
+                        <i class="fa fa-refresh"></i>
+                    </button>
+                </div>
+                
+                <!-- 当前画作信息 -->
+                <div class="absolute top-4 left-4 right-4 exhibition-info p-4 rounded-lg shadow-md">
+                    <h3 id="current-painting-title" class="text-xl font-serif font-bold text-dark">山水画</h3>
+                    <p id="current-painting-desc" class="text-gray-700">中国传统山水画，展现了山水之美</p>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- 画作展示 -->
+    <section id="paintings" class="py-16">
+        <div class="container mx-auto px-4">
+            <h2 class="text-3xl font-serif font-bold text-center text-dark mb-2">作品展示</h2>
+            <p class="text-center text-gray-600 mb-10">今年创作的中国画作品</p>
+            
+            <!-- 画作分类标签 -->
+            <div class="flex flex-wrap justify-center mb-8">
+                <button class="painting-filter active m-2 px-4 py-2 bg-primary text-white rounded-md hover:bg-opacity-90 transition-all" data-filter="all">
+                    全部作品
+                </button>
+                <button class="painting-filter m-2 px-4 py-2 bg-gray-200 text-dark rounded-md hover:bg-gray-300 transition-all" data-filter="landscape">
+                    山水画
+                </button>
+                <button class="painting-filter m-2 px-4 py-2 bg-gray-200 text-dark rounded-md hover:bg-gray-300 transition-all" data-filter="flower-bird">
+                    花鸟画
+                </button>
+                <button class="painting-filter m-2 px-4 py-2 bg-gray-200 text-dark rounded-md hover:bg-gray-300 transition-all" data-filter="figure">
+                    人物画
+                </button>
+            </div>
+            
+            <!-- 画作网格 -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+                <!-- 山水画1 -->
+                <div class="painting-card bg-white rounded-lg shadow-md overflow-hidden" data-category="landscape" data-id="1">
+                    <img src="https://p26-doubao-search-sign.byteimg.com/tos-cn-i-qvj2lq49k0/327610eb33db4ef698d9444e0b435585~tplv-be4g95zd3a-image.jpeg?rk3s=542c0f93&x-expires=1777881059&x-signature=EeZ5ESYalTgRtPWXbSFg%2B%2BO6%2FIA%3D" 
+                         alt="山水画" 
+                         class="w-full h-64 object-cover">
+                    <div class="p-4">
+                        <h3 class="text-xl font-serif font-bold text-dark">山水人家</h3>
+                        <p class="text-gray-600 text-sm mb-2">水墨画</p>
+                        <p class="text-gray-700">描绘了宁静的山水之间，几户人家依山傍水而居的景象。</p>
+                    </div>
+                </div>
+                
+                <!-- 山水画2 -->
+                <div class="painting-card bg-white rounded-lg shadow-md overflow-hidden" data-category="landscape" data-id="2">
+                    <img src="https://p3-doubao-search-sign.byteimg.com/pgc-image/163986f055194042a659426bc184ad73~tplv-be4g95zd3a-image.jpeg?rk3s=542c0f93&x-expires=1777881059&x-signature=eC5P6l54MN3Rd75X%2F3%2BIXKL18MQ%3D" 
+                         alt="山水画" 
+                         class="w-full h-64 object-cover">
+                    <div class="p-4">
+                        <h3 class="text-xl font-serif font-bold text-dark">青山叠翠</h3>
+                        <p class="text-gray-600 text-sm mb-2">水墨画</p>
+                        <p class="text-gray-700">展现了层峦叠嶂的青山，云雾缭绕其间，意境深远。</p>
+                    </div>
+                </div>
+                
+                <!-- 山水画3 -->
+                <div class="painting-card bg-white rounded-lg shadow-md overflow-hidden" data-category="landscape" data-id="3">
+                    <img src="https://p3-doubao-search-sign.byteimg.com/pgc-image/1540474811615d41cb7deb4~tplv-be4g95zd3a-image.jpeg?rk3s=542c0f93&x-expires=1777881059&x-signature=C90rTKUKtwsvVHrDqpsdqxpeIDU%3D" 
+                         alt="山水画" 
+                         class="w-full h-64 object-cover">
+                    <div class="p-4">
+                        <h3 class="text-xl font-serif font-bold text-dark">青绿山水</h3>
+                        <p class="text-gray-600 text-sm mb-2">青绿山水画</p>
+                        <p class="text-gray-700">采用传统青绿山水技法，色彩浓艳，展现了山水的壮丽。</p>
+                    </div>
+                </div>
+                
+                <!-- 山水画4 -->
+                <div class="painting-card bg-white rounded-lg shadow-md overflow-hidden" data-category="landscape" data-id="4">
+                    <img src="https://p26-doubao-search-sign.byteimg.com/tos-cn-i-qvj2lq49k0/65d1559dee0d4410b5ce59e2483c7650~tplv-be4g95zd3a-image.jpeg?rk3s=542c0f93&x-expires=1777881059&x-signature=tJ67EOyNO6OQ%2FffBLaArwnEz%2BsY%3D" 
+                         alt="山水画" 
+                         class="w-full h-64 object-cover">
+                    <div class="p-4">
+                        <h3 class="text-xl font-serif font-bold text-dark">峡江秋色</h3>
+                        <p class="text-gray-600 text-sm mb-2">水墨画</p>
+                        <p class="text-gray-700">描绘了峡谷中的江水，两岸秋意盎然，红叶点缀其间。</p>
+                    </div>
+                </div>
+                
+                <!-- 花鸟画1 -->
+                <div class="painting-card bg-white rounded-lg shadow-md overflow-hidden" data-category="flower-bird" data-id="5">
+                    <img src="https://p3-doubao-search-sign.byteimg.com/tos-cn-i-xv4ileqgde/09db3eb034f34947a34944acc370c91b~tplv-be4g95zd3a-image.jpeg?rk3s=542c0f93&x-expires=1777881059&x-signature=meKmr35wVXnXlsYyZQKByTywP4A%3D" 
+                         alt="花鸟画" 
+                         class="w-full h-64 object-cover">
+                    <div class="p-4">
+                        <h3 class="text-xl font-serif font-bold text-dark">牡丹图</h3>
+                        <p class="text-gray-600 text-sm mb-2">工笔画</p>
+                        <p class="text-gray-700">精美的工笔牡丹，色彩艳丽，姿态雍容华贵，象征富贵吉祥。</p>
+                    </div>
+                </div>
+                
+                <!-- 花鸟画2 -->
+                <div class="painting-card bg-white rounded-lg shadow-md overflow-hidden" data-category="flower-bird" data-id="6">
+                    <img src="https://p26-doubao-search-sign.byteimg.com/tos-cn-i-be4g95zd3a/906862750966480956~tplv-be4g95zd3a-image.jpeg?rk3s=542c0f93&x-expires=1777881059&x-signature=maBcuCm4z8OBEgGinaeAylRxLzE%3D" 
+                         alt="花鸟画" 
+                         class="w-full h-64 object-cover">
+                    <div class="p-4">
+                        <h3 class="text-xl font-serif font-bold text-dark">和平之春</h3>
+                        <p class="text-gray-600 text-sm mb-2">工笔画</p>
+                        <p class="text-gray-700">描绘了两只鸽子栖息在盛开的梅花树上，象征和平与春天。</p>
+                    </div>
+                </div>
+                
+                <!-- 花鸟画3 -->
+                <div class="painting-card bg-white rounded-lg shadow-md overflow-hidden" data-category="flower-bird" data-id="7">
+                    <img src="https://p26-doubao-search-sign.byteimg.com/tos-cn-i-be4g95zd3a/920043550330978408~tplv-be4g95zd3a-image.jpeg?rk3s=542c0f93&x-expires=1777881059&x-signature=LJ7cNRP1GCCPvqO0tq4d0zDUrCQ%3D" 
+                         alt="花鸟画" 
+                         class="w-full h-64 object-cover">
+                    <div class="p-4">
+                        <h3 class="text-xl font-serif font-bold text-dark">花鸟图</h3>
+                        <p class="text-gray-600 text-sm mb-2">水墨画</p>
+                        <p class="text-gray-700">简洁的水墨花鸟，笔法流畅，意境淡雅，展现了自然之美。</p>
+                    </div>
+                </div>
+                
+                <!-- 花鸟画4 -->
+                <div class="painting-card bg-white rounded-lg shadow-md overflow-hidden" data-category="flower-bird" data-id="8">
+                    <img src="https://p3-doubao-search-sign.byteimg.com/labis/846efd782c1906006ffb4638309466dc~tplv-be4g95zd3a-image.jpeg?rk3s=542c0f93&x-expires=1777881059&x-signature=g%2B7%2FXn8NvpSfHXHWtnpHMvOJ3YA%3D" 
+                         alt="花鸟画" 
+                         class="w-full h-64 object-cover">
+                    <div class="p-4">
+                        <h3 class="text-xl font-serif font-bold text-dark">牡丹双禽</h3>
+                        <p class="text-gray-600 text-sm mb-2">水墨画</p>
+                        <p class="text-gray-700">描绘了两只鸟栖息在盛开的牡丹上，色彩鲜明，生机勃勃。</p>
+                    </div>
+                </div>
+                
+                <!-- 人物画1 -->
+                <div class="painting-card bg-white rounded-lg shadow-md overflow-hidden" data-category="figure" data-id="9">
+                    <img src="https://p26-doubao-search-sign.byteimg.com/pgc-image/08210b020fb14e3bb947120fe8c81c67~tplv-be4g95zd3a-image.jpeg?rk3s=542c0f93&x-expires=1777881059&x-signature=pOd11f4r5oIsZNbA%2F8Z7uXBeLDc%3D" 
+                         alt="人物画" 
+                         class="w-full h-64 object-cover">
+                    <div class="p-4">
+                        <h3 class="text-xl font-serif font-bold text-dark">仕女图</h3>
+                        <p class="text-gray-600 text-sm mb-2">线描画</p>
+                        <p class="text-gray-700">传统线描仕女图，线条流畅，展现了古代仕女的优雅姿态。</p>
+                    </div>
+                </div>
+                
+                <!-- 人物画2 -->
+                <div class="painting-card bg-white rounded-lg shadow-md overflow-hidden" data-category="figure" data-id="10">
+                    <img src="https://p26-doubao-search-sign.byteimg.com/pgc-image/1521874726662e63ecf35e8~tplv-be4g95zd3a-image.jpeg?rk3s=542c0f93&x-expires=1777881059&x-signature=5FBdQDFW9ij36F9Rn4oNxcFjwrs%3D" 
+                         alt="人物画" 
+                         class="w-full h-64 object-cover">
+                    <div class="p-4">
+                        <h3 class="text-xl font-serif font-bold text-dark">琵琶仕女</h3>
+                        <p class="text-gray-600 text-sm mb-2">线描画</p>
+                        <p class="text-gray-700">描绘了一位弹奏琵琶的仕女，线条细腻，姿态优雅。</p>
+                    </div>
+                </div>
+                
+                <!-- 人物画3 -->
+                <div class="painting-card bg-white rounded-lg shadow-md overflow-hidden" data-category="figure" data-id="11">
+                    <img src="https://p3-doubao-search-sign.byteimg.com/labis/e15f6beabc2e981368bf2a3db8c9eb72~tplv-be4g95zd3a-image.jpeg?rk3s=542c0f93&x-expires=1777881059&x-signature=wwsys%2FTFrxeTlg03InwRBl55ibw%3D" 
+                         alt="人物画" 
+                         class="w-full h-64 object-cover">
+                    <div class="p-4">
+                        <h3 class="text-xl font-serif font-bold text-dark">童趣</h3>
+                        <p class="text-gray-600 text-sm mb-2">水墨画</p>
+                        <p class="text-gray-700">描绘了一个小孩在树枝上玩耍的场景，笔法简练，充满童趣。</p>
+                    </div>
+                </div>
+                
+                <!-- 人物画4 -->
+                <div class="painting-card bg-white rounded-lg shadow-md overflow-hidden" data-category="figure" data-id="12">
+                    <img src="https://p26-doubao-search-sign.byteimg.com/labis/914b213f55449223526959433580006f~tplv-be4g95zd3a-image.jpeg?rk3s=542c0f93&x-expires=1777881059&x-signature=J%2B3w4cNiW7p%2BNzB4W3Z3%2F2UJm0k%3D" 
+                         alt="人物画" 
+                         class="w-full h-64 object-cover">
+                    <div class="p-4">
+                        <h3 class="text-xl font-serif font-bold text-dark">持扇仕女</h3>
+                        <p class="text-gray-600 text-sm mb-2">水墨画</p>
+                        <p class="text-gray-700">描绘了一位手持扇子的仕女，色彩丰富，姿态优雅动人。</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- 关于展厅 -->
+    <section id="about" class="bg-gray-100 py-16">
+        <div class="container mx-auto px-4">
+            <h2 class="text-3xl font-serif font-bold text-center text-dark mb-2">关于展厅</h2>
+            <p class="text-center text-gray-600 mb-10">打造属于您的线上艺术空间</p>
+            
+            <div class="flex flex-col md:flex-row items-center">
+                <div class="md:w-1/2 mb-8 md:mb-0">
+                    <img src="https://p3-flow-imagex-sign.byteimg.com/tos-cn-i-a9rns2rl98/rc/pc/super_tool/4bbd810715df43759155ee4f856e92d5~tplv-a9rns2rl98-image.image?rcl=202511051550365F9CF18F467CE0AB1A47&rk3s=8e244e95&rrcfp=f06b921b&x-expires=1764921086&x-signature=vLC2C9YXQoHDouSeiJ%2Bu72zf9rY%3D" 
+                         alt="虚拟展厅内部" 
+                         class="rounded-lg shadow-xl w-full h-auto">
+                </div>
+                <div class="md:w-1/2 md:pl-12">
+                    <h3 class="text-2xl font-serif font-bold text-dark mb-4">线上画展的优势</h3>
+                    <ul class="space-y-4">
+                        <li class="flex items-start">
+                            <i class="fa fa-check-circle text-primary mt-1 mr-3"></i>
+                            <div>
+                                <h4 class="font-bold text-dark">全球访问</h4>
+                                <p class="text-gray-700">不受地理位置限制，全球艺术爱好者都可以欣赏您的作品</p>
+                            </div>
+                        </li>
+                        <li class="flex items-start">
+                            <i class="fa fa-check-circle text-primary mt-1 mr-3"></i>
+                            <div>
+                                <h4 class="font-bold text-dark">沉浸式体验</h4>
+                                <p class="text-gray-700">3D虚拟展厅提供身临其境的观赏体验，比传统2D展示更具吸引力</p>
+                            </div>
+                        </li>
+                        <li class="flex items-start">
+                            <i class="fa fa-check-circle text-primary mt-1 mr-3"></i>
+                            <div>
+                                <h4 class="font-bold text-dark">成本效益</h4>
+                                <p class="text-gray-700">无需租赁实体场地，降低展览成本，同时提高展览的可持续性</p>
+                            </div>
+                        </li>
+                        <li class="flex items-start">
+                            <i class="fa fa-check-circle text-primary mt-1 mr-3"></i>
+                            <div>
+                                <h4 class="font-bold text-dark">数据分析</h4>
+                                <p class="text-gray-700">跟踪访客行为，了解哪些作品最受欢迎，优化您的展示策略</p>
+                            </div>
+                        </li>
+                    </ul>
+                </div>
+            </div>
+            
+            <div class="mt-16">
+                <h3 class="text-2xl font-serif font-bold text-center text-dark mb-8">如何使用</h3>
+                
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-8">
+                    <div class="bg-white p-6 rounded-lg shadow-md text-center">
+                        <div class="w-16 h-16 bg-primary bg-opacity-10 rounded-full flex items-center justify-center mx-auto mb-4">
+                            <i class="fa fa-upload text-primary text-2xl"></i>
+                        </div>
+                        <h4 class="text-xl font-bold text-dark mb-2">上传作品</h4>
+                        <p class="text-gray-700">上传您的中国画作品，添加标题、描述和创作年份等信息</p>
+                    </div>
+                    
+                    <div class="bg-white p-6 rounded-lg shadow-md text-center">
+                        <div class="w-16 h-16 bg-primary bg-opacity-10 rounded-full flex items-center justify-center mx-auto mb-4">
+                            <i class="fa fa-sliders text-primary text-2xl"></i>
+                        </div>
+                        <h4 class="text-xl font-bold text-dark mb-2">定制展厅</h4>
+                        <p class="text-gray-700">选择展厅风格、布局和灯光效果，打造属于您的独特展览空间</p>
+                    </div>
+                    
+                    <div class="bg-white p-6 rounded-lg shadow-md text-center">
+                        <div class="w-16 h-16 bg-primary bg-opacity-10 rounded-full flex items-center justify-center mx-auto mb-4">
+                            <i class="fa fa-share-alt text-primary text-2xl"></i>
+                        </div>
+                        <h4 class="text-xl font-bold text-dark mb-2">分享展览</h4>
+                        <p class="text-gray-700">生成专属展览链接，分享到社交媒体或发送给朋友和潜在买家</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- 联系我们 -->
+    <section id="contact" class="py-16">
+        <div class="container mx-auto px-4">
+            <h2 class="text-3xl font-serif font-bold text-center text-dark mb-2">联系我们</h2>
+            <p class="text-center text-gray-600 mb-10">如有任何问题或合作意向，请随时联系我们</p>
+            
+            <div class="max-w-3xl mx-auto">
+                <form class="bg-white p-8 rounded-lg shadow-md">
+                    <div class="mb-6">
+                        <label for="name" class="block text-gray-700 font-bold mb-2">姓名</label>
+                        <input type="text" id="name" class="w-full px-4 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary">
+                    </div>
+                    
+                    <div class="mb-6">
+                        <label for="email" class="block text-gray-700 font-bold mb-2">邮箱</label>
+                        <input type="email" id="email" class="w-full px-4 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary">
+                    </div>
+                    
+                    <div class="mb-6">
+                        <label for="subject" class="block text-gray-700 font-bold mb-2">主题</label>
+                        <input type="text" id="subject" class="w-full px-4 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary">
+                    </div>
+                    
+                    <div class="mb-6">
+                        <label for="message" class="block text-gray-700 font-bold mb-2">留言</label>
+                        <textarea id="message" rows="5" class="w-full px-4 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary"></textarea>
+                    </div>
+                    
+                    <button type="submit" class="w-full bg-primary hover:bg-opacity-90 text-white font-bold py-3 px-4 rounded-md transition-all">
+                        发送留言
+                    </button>
+                </form>
+            </div>
+        </div>
+    </section>
+
+    <!-- 页脚 -->
+    <footer class="bg-dark text-white py-8">
+        <div class="container mx-auto px-4">
+            <div class="flex flex-col md:flex-row justify-between items-center">
+                <div class="mb-4 md:mb-0">
+                    <div class="flex items-center">
+                        <i class="fa fa-paint-brush text-secondary text-2xl mr-2"></i>
+                        <h2 class="text-xl font-serif font-bold">中国画线上展厅</h2>
+                    </div>
+                    <p class="text-gray-400 mt-2">探索中国画的艺术之美</p>
+                </div>
+                
+                <div class="flex space-x-4">
+                    <a href="#" class="text-gray-400 hover:text-white transition-colors">
+                        <i class="fa fa-weixin text-xl"></i>
+                    </a>
+                    <a href="#" class="text-gray-400 hover:text-white transition-colors">
+                        <i class="fa fa-weibo text-xl"></i>
+                    </a>
+                    <a href="#" class="text-gray-400 hover:text-white transition-colors">
+                        <i class="fa fa-instagram text-xl"></i>
+                    </a>
+                    <a href="#" class="text-gray-400 hover:text-white transition-colors">
+                        <i class="fa fa-youtube-play text-xl"></i>
+                    </a>
+                </div>
+            </div>
+            
+            <hr class="border-gray-800 my-6">
+            
+            <div class="text-center text-gray-400">
+                <p>&copy; 2025 中国画线上展厅. 保留所有权利.</p>
+            </div>
+        </div>
+    </footer>
+
+    <!-- 画作详情弹窗 -->
+    <div id="painting-detail" class="painting-detail">
+        <div class="container mx-auto px-4 py-8 my-auto">
+            <div class="bg-white rounded-lg shadow-xl overflow-hidden">
+                <div class="flex flex-col md:flex-row">
+                    <div class="md:w-1/2">
+                        <img id="detail-image" src="" alt="画作详情" class="w-full h-auto">
+                    </div>
+                    <div class="md:w-1/2 p-8">
+                        <div class="flex justify-between items-start mb-4">
+                            <h3 id="detail-title" class="text-2xl font-serif font-bold text-dark"></h3>
+                            <button id="close-detail" class="text-gray-500 hover:text-gray-700">
+                                <i class="fa fa-times text-xl"></i>
+                            </button>
+                        </div>
+                        <p id="detail-medium" class="text-gray-600 text-sm mb-2"></p>
+                        <p id="detail-description" class="text-gray-700 mb-6"></p>
+                        
+                        <div class="mb-6">
+                            <h4 class="font-bold text-dark mb-2">创作思路</h4>
+                            <p id="detail-creation" class="text-gray-700"></p>
+                        </div>
+                        
+                        <div class="flex justify-between">
+                            <button id="prev-detail" class="bg-gray-200 text-dark hover:bg-gray-300 px-4 py-2 rounded-md transition-all">
+                                <i class="fa fa-arrow-left mr-2"></i>上一幅
+                            </button>
+                            <button id="next-detail" class="bg-primary text-white hover:bg-opacity-90 px-4 py-2 rounded-md transition-all">
+                                下一幅<i class="fa fa-arrow-right ml-2"></i>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 页面加载完成后执行
+        document.addEventListener('DOMContentLoaded', function() {
+            // 加载屏幕
+            const loadingScreen = document.querySelector('.loading-screen');
+            
+            // 模拟加载过程
+            setTimeout(() => {
+                loadingScreen.classList.add('fade-out');
+                setTimeout(() => {
+                    loadingScreen.style.display = 'none';
+                }, 500);
+            }, 1500);
+            
+            // 移动端菜单
+            const mobileMenuButton = document.getElementById('mobile-menu-button');
+            const mobileMenu = document.getElementById('mobile-menu');
+            
+            mobileMenuButton.addEventListener('click', () => {
+                mobileMenu.classList.toggle('hidden');
+            });
+            
+            // 画作分类筛选
+            const filterButtons = document.querySelectorAll('.painting-filter');
+            const paintingCards = document.querySelectorAll('.painting-card');
+            
+            filterButtons.forEach(button => {
+                button.addEventListener('click', () => {
+                    // 更新按钮样式
+                    filterButtons.forEach(btn => {
+                        btn.classList.remove('active', 'bg-primary', 'text-white');
+                        btn.classList.add('bg-gray-200', 'text-dark');
+                    });
+                    button.classList.add('active', 'bg-primary', 'text-white');
+                    button.classList.remove('bg-gray-200', 'text-dark');
+                    
+                    // 筛选画作
+                    const filter = button.getAttribute('data-filter');
+                    
+                    paintingCards.forEach(card => {
+                        if (filter === 'all' || card.getAttribute('data-category') === filter) {
+                            card.style.display = 'block';
+                        } else {
+                            card.style.display = 'none';
+                        }
+                    });
+                });
+            });
+            
+            // 画作详情弹窗
+            const paintingDetail = document.getElementById('painting-detail');
+            const detailImage = document.getElementById('detail-image');
+            const detailTitle = document.getElementById('detail-title');
+            const detailMedium = document.getElementById('detail-medium');
+            const detailDescription = document.getElementById('detail-description');
+            const detailCreation = document.getElementById('detail-creation');
+            const closeDetail = document.getElementById('close-detail');
+            const prevDetail = document.getElementById('prev-detail');
+            const nextDetail = document.getElementById('next-detail');
+            
+            // 画作数据
+            const paintingsData = [
+                {
+                    id: 1,
+                    title: '山水人家',
+                    category: 'landscape',
+                    medium: '水墨画',
+                    description: '描绘了宁静的山水之间，几户人家依山傍水而居的景象。远处的山峰高耸入云，近处的房屋错落有致，一条小溪从门前流过，展现了人与自然和谐共处的美好画面。',
+                    creation: '这幅作品灵感来源于我在江南水乡的一次旅行，那里的山水风光给我留下了深刻印象。我采用了传统的水墨技法，通过浓淡不一的墨色表现出山的层次感和水的流动感，希望能传达出一种宁静致远的意境。',
+                    image: 'https://p26-doubao-search-sign.byteimg.com/tos-cn-i-qvj2lq49k0/327610eb33db4ef698d9444e0b435585~tplv-be4g95zd3a-image.jpeg?rk3s=542c0f93&x-expires=1777881059&x-signature=EeZ5ESYalTgRtPWXbSFg%2B%2BO6%2FIA%3D'
+                },
+                {
+                    id: 2,
+                    title: '青山叠翠',
+                    category: 'landscape',
+                    medium: '水墨画',
+                    description: '展现了层峦叠嶂的青山，云雾缭绕其间，意境深远。画面中山峰连绵起伏，树木葱郁，一条小径蜿蜒而上，引人入胜。',
+                    creation: '这幅画采用了传统的中国山水画技法，通过干笔皴擦表现山石的质感，湿笔渲染表现云雾的流动感。我希望通过这幅作品展现中国山水的雄伟与秀美，以及人与自然的和谐统一。',
+                    image: 'https://p3-doubao-search-sign.byteimg.com/pgc-image/163986f055194042a659426bc184ad73~tplv-be4g95zd3a-image.jpeg?rk3s=542c0f93&x-expires=1777881059&x-signature=eC5P6l54MN3Rd75X%2F3%2BIXKL18MQ%3D'
+                },
+                {
+                    id: 3,
+                    title: '青绿山水',
+                    category: 'landscape',
+                    medium: '青绿山水画',
+                    description: '采用传统青绿山水技法，色彩浓艳，展现了山水的壮丽。画面中山峰高耸，绿树成荫，山间有瀑布飞流直下，景色壮观。',
+                    creation: '青绿山水是中国传统山水画的一种重要形式，以矿物颜料石青和石绿为主色调。这幅作品我借鉴了古代画家的技法，同时融入了自己的理解，希望能展现出青绿山水的华丽与庄重。',
+                    image: 'https://p3-doubao-search-sign.byteimg.com/pgc-image/1540474811615d41cb7deb4~tplv-be4g95zd3a-image.jpeg?rk3s=542c0f93&x-expires=1777881059&x-signature=C90rTKUKtwsvVHrDqpsdqxpeIDU%3D'
+                },
+                {
+                    id: 4,
+                    title: '峡江秋色',
+                    category: 'landscape',
+                    medium: '水墨画',
+                    description: '描绘了峡谷中的江水，两岸秋意盎然，红叶点缀其间。画面中江水蜿蜒流淌，两岸的树木呈现出秋天的色彩，一叶扁舟在江上漂流，营造出一种宁静而深远的意境。',
+                    creation: '这幅作品灵感来源于我对秋天的喜爱，特别是秋天的山水景色。我采用了水墨画的技法，通过墨色的浓淡变化表现出秋天的层次感和丰富色彩。希望能通过这幅作品传达出秋天的宁静与美丽。',
+                    image: 'https://p26-doubao-search-sign.byteimg.com/tos-cn-i-qvj2lq49k0/65d1559dee0d4410b5ce59e2483c7650~tplv-be4g95zd3a-image.jpeg?rk3s=542c0f93&x-expires=1777881059&x-signature=tJ67EOyNO6OQ%2FffBLaArwnEz%2BsY%3D'
+                },
+                {
+                    id: 5,
+                    title: '牡丹图',
+                    category: 'flower-bird',
+                    medium: '工笔画',
+                    description: '精美的工笔牡丹，色彩艳丽，姿态雍容华贵，象征富贵吉祥。画面中牡丹盛开，花瓣层次分明，色彩丰富，展现了牡丹的美丽与高贵。',
+                    creation: '牡丹是中国传统名花，象征着富贵吉祥。这幅作品我采用了工笔画的技法，精细描绘了牡丹的形态和色彩。通过细腻的笔触和丰富的色彩，希望能展现出牡丹的雍容华贵和生命力。',
+                    image: 'https://p3-doubao-search-sign.byteimg.com/tos-cn-i-xv4ileqgde/09db3eb034f34947a34944acc370c91b~tplv-be4g95zd3a-image.jpeg?rk3s=542c0f93&x-expires=1777881059&x-signature=meKmr35wVXnXlsYyZQKByTywP4A%3D'
+                },
+                {
+                    id: 6,
+                    title: '和平之春',
+                    category: 'flower-bird',
+                    medium: '工笔画',
+                    description: '描绘了两只鸽子栖息在盛开的梅花树上，象征和平与春天。画面中梅花盛开，两只鸽子相互依偎，营造出一种和谐美好的氛围。',
+                    creation: '这幅作品创作于春天，当时正值和平时期，我希望通过这幅作品表达对和平的向往和对春天的赞美。我采用了工笔画的技法，精细描绘了梅花和鸽子的形态，希望能传达出和平与美好的主题。',
+                    image: 'https://p26-doubao-search-sign.byteimg.com/tos-cn-i-be4g95zd3a/906862750966480956~tplv-be4g95zd3a-image.jpeg?rk3s=542c0f93&x-expires=1777881059&x-signature=maBcuCm4z8OBEgGinaeAylRxLzE%3D'
+                },
+                {
+                    id: 7,
+                    title: '花鸟图',
+                    category: 'flower-bird',
+                    medium: '水墨画',
+                    description: '简洁的水墨花鸟，笔法流畅，意境淡雅，展现了自然之美。画面中一只鸟栖息在树枝上，旁边有几朵盛开的花朵，营造出一种宁静而美好的氛围。',
+                    creation: '这幅作品我采用了水墨画的技法，通过简洁的笔触和淡雅的墨色表现出花鸟的形态和神韵。我希望通过这幅作品展现出中国传统水墨画的简约之美和自然之美。',
+                    image: 'https://p26-doubao-search-sign.byteimg.com/tos-cn-i-be4g95zd3a/920043550330978408~tplv-be4g95zd3a-image.jpeg?rk3s=542c0f93&x-expires=1777881059&x-signature=LJ7cNRP1GCCPvqO0tq4d0zDUrCQ%3D'
+                },
+                {
+                    id: 8,
+                    title: '牡丹双禽',
+                    category: 'flower-bird',
+                    medium: '水墨画',
+                    description: '描绘了两只鸟栖息在盛开的牡丹上，色彩鲜明，生机勃勃。画面中牡丹盛开，两只鸟相互呼应，营造出一种和谐美好的氛围。',
+                    creation: '这幅作品我采用了水墨画的技法，同时融入了一些色彩，希望能展现出牡丹的艳丽和鸟的生动。我希望通过这幅作品表达对生命的赞美和对自然的热爱。',
+                    image: 'https://p3-doubao-search-sign.byteimg.com/labis/846efd782c1906006ffb4638309466dc~tplv-be4g95zd3a-image.jpeg?rk3s=542c0f93&x-expires=1777881059&x-signature=g%2B7%2FXn8NvpSfHXHWtnpHMvOJ3YA%3D'
+                },
+                {
+                    id: 9,
+                    title: '仕女图',
+                    category: 'figure',
+                    medium: '线描画',
+                    description: '传统线描仕女图，线条流畅，展现了古代仕女的优雅姿态。画面中仕女手持花篮，身着传统服饰，姿态优雅，神情安详。',
+                    creation: '这幅作品我采用了传统的线描技法，通过流畅的线条表现出仕女的形态和神韵。我希望通过这幅作品展现出中国传统人物画的魅力和古代仕女的优雅气质。',
+                    image: 'https://p26-doubao-search-sign.byteimg.com/pgc-image/08210b020fb14e3bb947120fe8c81c67~tplv-be4g95zd3a-image.jpeg?rk3s=542c0f93&x-expires=1777881059&x-signature=pOd11f4r5oIsZNbA%2F8Z7uXBeLDc%3D'
+                },
+                {
+                    id: 10,
+                    title: '琵琶仕女',
+                    category: 'figure',
+                    medium: '线描画',
+                    description: '描绘了一位弹奏琵琶的仕女，线条细腻，姿态优雅。画面中仕女端坐，手持琵琶，神情专注，姿态优雅动人。',
+                    creation: '这幅作品我采用了传统的线描技法，通过细腻的线条表现出仕女的形态和神韵。我希望通过这幅作品展现出中国传统音乐文化的魅力和古代仕女的优雅气质。',
+                    image: 'https://p26-doubao-search-sign.byteimg.com/pgc-image/1521874726662e63ecf35e8~tplv-be4g95zd3a-image.jpeg?rk3s=542c0f93&x-expires=1777881059&x-signature=5FBdQDFW9ij36F9Rn4oNxcFjwrs%3D'
+                },
+                {
+                    id: 11,
+                    title: '童趣',
+                    category: 'figure',
+                    medium: '水墨画',
+                    description: '描绘了一个小孩在树枝上玩耍的场景，笔法简练，充满童趣。画面中小孩坐在树枝上，神情活泼可爱，展现了童年的无忧无虑。',
+                    creation: '这幅作品灵感来源于我对童年的回忆，希望通过这幅作品表达对纯真童年的怀念。我采用了水墨画的技法，通过简练的笔触表现出小孩的形态和神情，希望能传达出一种纯真无邪的感觉。',
+                    image: 'https://p3-doubao-search-sign.byteimg.com/labis/e15f6beabc2e981368bf2a3db8c9eb72~tplv-be4g95zd3a-image.jpeg?rk3s=542c0f93&x-expires=1777881059&x-signature=wwsys%2FTFrxeTlg03InwRBl55ibw%3D'
+                },
+                {
+                    id: 12,
+                    title: '持扇仕女',
+                    category: 'figure',
+                    medium: '水墨画',
+                    description: '描绘了一位手持扇子的仕女，色彩丰富，姿态优雅动人。画面中仕女身着传统服饰，手持扇子，神情安详，姿态优雅。',
+                    creation: '这幅作品我采用了水墨画的技法，同时融入了一些色彩，希望能展现出仕女的优雅和美丽。我希望通过这幅作品表达对中国传统文化的赞美和对古代女性的敬佩。',
+                    image: 'https://p26-doubao-search-sign.byteimg.com/labis/914b213f55449223526959433580006f~tplv-be4g95zd3a-image.jpeg?rk3s=542c0f93&x-expires=1777881059&x-signature=J%2B3w4cNiW7p%2BNzB4W3Z3%2F2UJm0k%3D'
+                }
+            ];
+            
+            // 当前显示的画作索引
+            let currentPaintingIndex = 0;
+            
+            // 打开画作详情
+            paintingCards.forEach(card => {
+                card.addEventListener('click', () => {
+                    const paintingId = parseInt(card.getAttribute('data-id'));
+                    currentPaintingIndex = paintingsData.findIndex(p => p.id === paintingId);
+                    updateDetailView();
+                    paintingDetail.classList.add('active');
+                    document.body.style.overflow = 'hidden';
+                });
+            });
+            
+            // 关闭画作详情
+            closeDetail.addEventListener('click', () => {
+                paintingDetail.classList.remove('active');
+                document.body.style.overflow = 'auto';
+            });
+            
+            // 上一幅画作
+            prevDetail.addEventListener('click', () => {
+                currentPaintingIndex = (currentPaintingIndex - 1 + paintingsData.length) % paintingsData.length;
+                updateDetailView();
+            });
+            
+            // 下一幅画作
+            nextDetail.addEventListener('click', () => {
+                currentPaintingIndex = (currentPaintingIndex + 1) % paintingsData.length;
+                updateDetailView();
+            });
+            
+            // 更新详情视图
+            function updateDetailView() {
+                const painting = paintingsData[currentPaintingIndex];
+                detailImage.src = painting.image;
+                detailImage.alt = painting.title;
+                detailTitle.textContent = painting.title;
+                detailMedium.textContent = painting.medium;
+                detailDescription.textContent = painting.description;
+                detailCreation.textContent = painting.creation;
+            }
+            
+            // 3D展厅
+            initThreeJsGallery();
+        });
+        
+        // Three.js 3D展厅
+        function initThreeJsGallery() {
+            // 创建场景
+            const scene = new THREE.Scene();
+            scene.background = new THREE.Color(0xffffff);
+            
+            // 创建相机
+            const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.z = 5;
+            
+            // 创建渲染器
+            const renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            document.getElementById('canvas-container').appendChild(renderer.domElement);
+            
+            // 添加轨道控制
+            const controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.05;
+            
+            // 添加灯光
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.5);
+            scene.add(ambientLight);
+            
+            const directionalLight = new THREE.DirectionalLight(0xffffff, 0.8);
+            directionalLight.position.set(1, 1, 1);
+            scene.add(directionalLight);
+            
+            // 创建展厅
+            const galleryWidth = 20;
+            const galleryHeight = 5;
+            const galleryDepth = 20;
+            
+            // 地面
+            const floorGeometry = new THREE.PlaneGeometry(galleryWidth, galleryDepth);
+            const floorMaterial = new THREE.MeshStandardMaterial({ 
+                color: 0x8B4513,
+                roughness: 0.8,
+                metalness: 0.2
+            });
+            const floor = new THREE.Mesh(floorGeometry, floorMaterial);
+            floor.rotation.x = -Math.PI / 2;
+            floor.position.y = -galleryHeight / 2;
+            scene.add(floor);
+            
+            // 后墙
+            const backWallGeometry = new THREE.PlaneGeometry(galleryWidth, galleryHeight);
+            const backWallMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff });
+            const backWall = new THREE.Mesh(backWallGeometry, backWallMaterial);
+            backWall.position.z = -galleryDepth / 2;
+            backWall.position.y = 0;
+            scene.add(backWall);
+            
+            // 左墙
+            const leftWallGeometry = new THREE.PlaneGeometry(galleryDepth, galleryHeight);
+            const leftWallMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff });
+            const leftWall = new THREE.Mesh(leftWallGeometry, leftWallMaterial);
+            leftWall.rotation.y = Math.PI / 2;
+            leftWall.position.x = -galleryWidth / 2;
+            leftWall.position.y = 0;
+            scene.add(leftWall);
+            
+            // 右墙
+            const rightWallGeometry = new THREE.PlaneGeometry(galleryDepth, galleryHeight);
+            const rightWallMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff });
+            const rightWall = new THREE.Mesh(rightWallGeometry, rightWallMaterial);
+            rightWall.rotation.y = -Math.PI / 2;
+            rightWall.position.x = galleryWidth / 2;
+            rightWall.position.y = 0;
+            scene.add(rightWall);
+            
+            // 天花板
+            const ceilingGeometry = new THREE.PlaneGeometry(galleryWidth, galleryDepth);
+            const ceilingMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff });
+            const ceiling = new THREE.Mesh(ceilingGeometry, ceilingMaterial);
+            ceiling.rotation.x = Math.PI / 2;
+            ceiling.position.y = galleryHeight / 2;
+            scene.add(ceiling);
+            
+            // 添加画作
+            const paintings = [
+                {
+                    url: 'https://p26-doubao-search-sign.byteimg.com/tos-cn-i-qvj2lq49k0/327610eb33db4ef698d9444e0b435585~tplv-be4g95zd3a-image.jpeg?rk3s=542c0f93&x-expires=1777881059&x-signature=EeZ5ESYalTgRtPWXbSFg%2B%2BO6%2FIA%3D',
+                    title: '山水人家',
+                    description: '中国传统山水画，展现了山水之美',
+                    position: { x: -6, y: 0, z: -8 },
+                    rotation: { x: 0, y: Math.PI / 8, z: 0 },
+                    scale: { x: 4, y: 3, z: 0.1 }
+                },
+                {
+                    url: 'https://p3-doubao-search-sign.byteimg.com/pgc-image/163986f055194042a659426bc184ad73~tplv-be4g95zd3a-image.jpeg?rk3s=542c0f93&x-expires=1777881059&x-signature=eC5P6l54MN3Rd75X%2F3%2BIXKL18MQ%3D',
+                    title: '青山叠翠',
+                    description: '中国传统山水画，展现了山水之美',
+                    position: { x: 0, y: 0, z: -8 },
+                    rotation: { x: 0, y: 0, z: 0 },
+                    scale: { x: 4, y: 3, z: 0.1 }
+                },
+                {
+                    url: 'https://p26-doubao-search-sign.byteimg.com/tos-cn-i-qvj2lq49k0/65d1559dee0d4410b5ce59e2483c7650~tplv-be4g95zd3a-image.jpeg?rk3s=542c0f93&x-expires=1777881059&x-signature=tJ67EOyNO6OQ%2FffBLaArwnEz%2BsY%3D',
+                    title: '峡江秋色',
+                    description: '中国传统山水画，展现了山水之美',
+                    position: { x: 6, y: 0, z: -8 },
+                    rotation: { x: 0, y: -Math.PI / 8, z: 0 },
+                    scale: { x: 4, y: 3, z: 0.1 }
+                },
+                {
+                    url: 'https://p3-doubao-search-sign.byteimg.com/tos-cn-i-xv4ileqgde/09db3eb034f34947a34944acc370c91b~tplv-be4g95zd3a-image.jpeg?rk3s=542c0f93&x-expires=1777881059&x-signature=meKmr35wVXnXlsYyZQKByTywP4A%3D',
+                    title: '牡丹图',
+                    description: '中国传统花鸟画，展现了牡丹的美丽',
+                    position: { x: -8, y: 0, z: 0 },
+                    rotation: { x: 0, y: Math.PI / 2 + Math.PI / 8, z: 0 },
+                    scale: { x: 3, y: 4, z: 0.1 }
+                },
+                {
+                    url: 'https://p26-doubao-search-sign.byteimg.com/tos-cn-i-be4g95zd3a/906862750966480956~tplv-be4g95zd3a-image.jpeg?rk3s=542c0f93&x-expires=1777881059&x-signature=maBcuCm4z8OBEgGinaeAylRxLzE%3D',
+                    title: '和平之春',
+                    description: '中国传统花鸟画，展现了花鸟的和谐',
+                    position: { x: -8, y: 0, z: 6 },
+                    rotation: { x: 0, y: Math.PI / 2 + Math.PI / 8, z: 0 },
+                    scale: { x: 3, y: 4, z: 0.1 }
+                },
+                {
+                    url: 'https://p26-doubao-search-sign.byteimg.com/pgc-image/08210b020fb14e3bb947120fe8c81c67~tplv-be4g95zd3a-image.jpeg?rk3s=542c0f93&x-expires=1777881059&x-signature=pOd11f4r5oIsZNbA%2F8Z7uXBeLDc%3D',
+                    title: '仕女图',
+                    description: '中国传统人物画，展现了古代仕女的优雅',
+                    position: { x: 8, y: 0, z: 0 },
+                    rotation: { x: 0, y: -Math.PI / 2 - Math.PI / 8, z: 0 },
+                    scale: { x: 3, y: 4, z: 0.1 }
+                },
+                {
+                    url: 'https://p26-doubao-search-sign.byteimg.com/pgc-image/1521874726662e63ecf35e8~tplv-be4g95zd3a-image.jpeg?rk3s=542c0f93&x-expires=1777881059&x-signature=5FBdQDFW9ij36F9Rn4oNxcFjwrs%3D',
+                    title: '琵琶仕女',
+                    description: '中国传统人物画，展现了古代仕女的优雅',
+                    position: { x: 8, y: 0, z: 6 },
+                    rotation: { x: 0, y: -Math.PI / 2 - Math.PI / 8, z: 0 },
+                    scale: { x: 3, y: 4, z: 0.1 }
+                }
+            ];
+            
+            // 当前显示的画作索引
+            let currentPainting = 0;
+            
+            // 加载画作纹理
+            const textureLoader = new THREE.TextureLoader();
+            
+            // 创建画作对象
+            const paintingObjects = [];
+            
+            paintings.forEach((painting, index) => {
+                const texture = textureLoader.load(painting.url);
+                
+                const geometry = new THREE.BoxGeometry(painting.scale.x, painting.scale.y, painting.scale.z);
+                
+                // 创建画框材质
+                const frameMaterial = new THREE.MeshStandardMaterial({ 
+                    color: 0x8B4513,
+                    roughness: 0.5,
+                    metalness: 0.7
+                });
+                
+                // 创建画布材质
+                const canvasMaterial = new THREE.MeshStandardMaterial({ 
+                    map: texture,
+                    roughness: 0.8,
+                    metalness: 0.2
+                });
+                
+                // 创建材质数组
+                const materials = [
+                    frameMaterial, // 右
+                    frameMaterial, // 左
+                    frameMaterial, // 上
+                    frameMaterial, // 下
+                    canvasMaterial, // 前
+                    frameMaterial  // 后
+                ];
+                
+                const paintingMesh = new THREE.Mesh(geometry, materials);
+                paintingMesh.position.set(painting.position.x, painting.position.y, painting.position.z);
+                paintingMesh.rotation.set(painting.rotation.x, painting.rotation.y, painting.rotation.z);
+                
+                scene.add(paintingMesh);
+                paintingObjects.push(paintingMesh);
+                
+                // 默认隐藏所有画作，除了第一幅
+                if (index !== currentPainting) {
+                    paintingMesh.visible = false;
+                }
+            });
+            
+            // 更新当前画作信息
+            function updatePaintingInfo() {
+                const painting = paintings[currentPainting];
+                document.getElementById('current-painting-title').textContent = painting.title;
+                document.getElementById('current-painting-desc').textContent = painting.description;
+            }
+            
+            // 初始化显示第一幅画作信息
+            updatePaintingInfo();
+            
+            // 展厅控制按钮
+            document.getElementById('prev-painting').addEventListener('click', () => {
+                paintingObjects[currentPainting].visible = false;
+                currentPainting = (currentPainting - 1 + paintings.length) % paintings.length;
+                paintingObjects[currentPainting].visible = true;
+                updatePaintingInfo();
+            });
+            
+            document.getElementById('next-painting').addEventListener('click', () => {
+                paintingObjects[currentPainting].visible = false;
+                currentPainting = (currentPainting + 1) % paintings.length;
+                paintingObjects[currentPainting].visible = true;
+                updatePaintingInfo();
+            });
+            
+            document.getElementById('zoom-in').addEventListener('click', () => {
+                camera.position.z = Math.max(camera.position.z - 0.5, 2);
+            });
+            
+            document.getElementById('zoom-out').addEventListener('click', () => {
+                camera.position.z = Math.min(camera.position.z + 0.5, 10);
+            });
+            
+            document.getElementById('reset-view').addEventListener('click', () => {
+                camera.position.set(0, 0, 5);
+                camera.lookAt(0, 0, 0);
+                controls.reset();
+            });
+            
+            // 窗口大小调整
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+            
+            // 动画循环
+            function animate() {
+                requestAnimationFrame(animate);
+                controls.update();
+                renderer.render(scene, camera);
+            }
+            
+            animate();
+        }
+    </script>
+</body>
+</html>
